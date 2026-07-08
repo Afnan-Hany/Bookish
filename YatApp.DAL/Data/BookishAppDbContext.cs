@@ -27,8 +27,16 @@ public partial class BookishAppDbContext : DbContext
     public virtual DbSet<Shipping> Shippings { get; set; }
     public virtual DbSet<OrderDetail> OrderDetails { get; set; }
 
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
 
-
-
+        // The app relies on these two roles existing (Host = 1, Member = 2);
+        // seed them so a fresh database works out of the box.
+        modelBuilder.Entity<Role>().HasData(
+            new Role { RoleId = 1, RoleName = "Host" },
+            new Role { RoleId = 2, RoleName = "Member" }
+        );
+    }
 
 }
