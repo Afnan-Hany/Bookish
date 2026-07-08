@@ -1,6 +1,6 @@
 ﻿@model IEnumerable<MemberDto>
 
-<form method="get" asp-action="FilterByRole">
+<form method="get" asp-action="IndexForHost">
     <label for="role">Select Role:</label>
     <select id="role" name="roleId" asp-items="@(new SelectList(new List<SelectListItem>
     {

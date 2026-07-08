@@ -1,10 +1,4 @@
-using System.Configuration;
 using ApiConsume;
-using Interface;
-using Library.Data;
-using Library.Models;
-using Microsoft.EntityFrameworkCore;
-using Repo;
 using YatApp.UI_PresentaionLayer.ApiConsume;
 
 namespace YatApp.UI_presentationLayer
@@ -14,33 +8,44 @@ namespace YatApp.UI_presentationLayer
         public static void Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            // Add services to the container.
-            var con = builder.Configuration.GetConnectionString("con");
 
             // Add services to the container.
-            builder.Services.AddDbContext<BookishAppDbContext>(options =>
-                options.UseSqlServer(con, sqlOptions =>
-                    sqlOptions.EnableRetryOnFailure()));
             builder.Services.AddControllersWithViews();
 
-            //builder.Services.AddTransient<IApiCall, ApiCallRestSharp>();
-            builder.Services.AddTransient<IApiCall, ApiCall>();
+            // Session state (login stores MemberId / Username / RoleId here)
+            builder.Services.AddDistributedMemoryCache();
+            builder.Services.AddSession(options =>
+            {
+                options.IdleTimeout = TimeSpan.FromMinutes(30);
+                options.Cookie.HttpOnly = true;
+                options.Cookie.IsEssential = true;
+            });
+
+            // The UI is a pure API consumer: all data access goes through IApiCall.
+            // Typed HttpClient (avoids socket exhaustion from new HttpClient() per request).
+            builder.Services.AddHttpClient<IApiCall, ApiCall>((sp, client) =>
+            {
+                var baseUrl = builder.Configuration.GetSection("api")["baseUrl"]
+                    ?? throw new InvalidOperationException("Missing configuration: api:baseUrl");
+                client.BaseAddress = new Uri(baseUrl);
+            });
+
             var app = builder.Build();
-            
+
             // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Home/Error");
-                // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
                 app.UseHsts();
             }
 
-            app.UseHttpsRedirection();
             app.UseStaticFiles();
 
-            //app.UseRouting();
+            app.UseRouting();
 
-            //app.UseAuthorization();
+            app.UseSession();
+
+            app.UseAuthorization();
 
             app.MapControllerRoute(
                 name: "default",
