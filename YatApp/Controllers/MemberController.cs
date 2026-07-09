@@ -1,8 +1,12 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using YatApp.Api;
+using Library.Data;
 using Library.Models;
 using Interface;
 using Dto;
+using Repo;
 
 namespace Library.Controllers;
 
@@ -21,61 +25,76 @@ public class MemberController : BaseApiController
         var res = _unitofWork.Members.GetAll();
         return Ok(res);
     }
-
     [HttpGet("GetAllAsync")]
     public async Task<IActionResult> GetAllAsync()
     {
         var res = await _unitofWork.Members.GetAllAsync();
         return Ok(res);
     }
-
-    [HttpGet("GetById/{id}")]
+    [HttpGet("GetById")]
     public IActionResult GetById(int id)
     {
         var res = _unitofWork.Members.GetById(id);
-        if (res == null)
-            return NotFound();
         return Ok(res);
     }
-
-    [HttpGet("GetByIdAsync/{id}")]
+    [HttpGet("GetByIdAsync")]
     public async Task<IActionResult> GetByIdAsync(int id)
     {
         var res = await _unitofWork.Members.GetByIdAsync(id);
-        if (res == null)
-            return NotFound();
         return Ok(res);
     }
+
+
 
     [HttpGet("GetByRoleAsync/{roleId}")]
     public async Task<IActionResult> GetByRoleAsync(int roleId)
     {
-        var members = await _unitofWork.Members.GetMembersByRoleAsync(roleId);
-        if (members == null || !members.Any())
+        try
         {
-            return NotFound("No members found for this role.");
+            var members = await _unitofWork.Members.GetMembersByRoleAsync(roleId);
+            if (members == null || !members.Any())
+            {
+                return NotFound("No members found for this role.");
+            }
+            return Ok(members);
         }
-        return Ok(members);
+        catch (Exception ex)
+        { 
+            return StatusCode(500, "Internal server error");
+        }
     }
+
 
     [HttpGet("GetMemberByUsernameAsync/{username}")]
     public async Task<IActionResult> GetMemberByUsernameAsync(string username)
     {
         var member = await _unitofWork.Members.GetMemberByUsernameAsync(username);
+
         if (member == null)
         {
-            return NotFound();
+            return NotFound(); 
         }
-        return Ok(member);
+
+        return Ok(member); 
     }
+
     #endregion
 
     #region Add
     [HttpPost("Add")]
     public IActionResult Add(MemberDto dto)
     {
-        var member = ToEntity(dto);
-        _unitofWork.Members.Add(member);
+        Member member = new Member()
+        {
+            MemberName = dto.MemberName,
+            Email = dto.Email,
+            PhoneNumber = dto.PhoneNumber,
+            Password = dto.Password,
+            MembershipDate = dto.MembershipDate,
+            RoleId = dto.RoleId,
+            Username = dto.Username
+        };
+        var res = _unitofWork.Members.Add(member);
         _unitofWork.Save();
         return Ok(member);
     }
@@ -83,64 +102,54 @@ public class MemberController : BaseApiController
     [HttpPost("AddAsync")]
     public async Task<IActionResult> AddAsync(MemberDto dto)
     {
-        // Reject duplicate usernames up front — login looks members up by username.
-        if (_unitofWork.Members.IsExist(m => m.Username == dto.Username))
+        //AutoMapper package
+        Member member = new Member()
         {
-            return Conflict("Username is already taken.");
-        }
-
-        var member = ToEntity(dto);
-        await _unitofWork.Members.AddAsync(member);
+            MemberName = dto.MemberName,
+            Email = dto.Email,
+            PhoneNumber = dto.PhoneNumber,
+            Password = dto.Password,
+            MembershipDate = dto.MembershipDate,
+            RoleId = dto.RoleId,
+            Username = dto.Username
+        };
+        var res = await _unitofWork.Members.AddAsync(member);
         _unitofWork.Save();
         return Ok(member);
     }
     #endregion
 
     #region Update
-    [HttpPut("UpdateAsync/{id}")]
-    public async Task<IActionResult> UpdateAsync(int id, MemberDto dto)
+    [HttpPut("Update")]
+    public IActionResult Update(Member model)
     {
-        var existing = await _unitofWork.Members.GetByIdAsync(id);
-        if (existing == null)
-            return NotFound();
-
-        existing.MemberName = dto.MemberName;
-        existing.Email = dto.Email;
-        existing.PhoneNumber = dto.PhoneNumber;
-        existing.Password = dto.Password;
-        existing.Username = dto.Username;
-        existing.MembershipDate = dto.MembershipDate;
-        if (dto.RoleId != 0)
-            existing.RoleId = dto.RoleId;
-
-        _unitofWork.Members.Update(existing);
+        var res = _unitofWork.Members.Update(model);
         _unitofWork.Save();
-        return Ok(existing);
+        return Ok(model);
+    }
+
+    [HttpPut("UpdateAsync")]
+    public async Task<IActionResult> UpdateAsync(Member model)
+    {
+        var res = _unitofWork.Members.Update(model);
+        _unitofWork.Save();
+        return Ok(model);
     }
     #endregion
 
     #region Delete
-    [HttpDelete("DeleteAsync/{id}")]
-    public async Task<IActionResult> DeleteAsync(int id)
+    [HttpDelete("Delete")]
+    public IActionResult Delete(Member model)
     {
-        var member = await _unitofWork.Members.GetByIdAsync(id);
-        if (member == null)
-            return NotFound();
-
-        _unitofWork.Members.Delete(member);
+        _unitofWork.Members.Delete(model);
         _unitofWork.Save();
         return Ok("Deleted");
     }
+
+
     #endregion
 
-    private static Member ToEntity(MemberDto dto) => new Member()
-    {
-        MemberName = dto.MemberName,
-        Email = dto.Email,
-        PhoneNumber = dto.PhoneNumber,
-        Password = dto.Password,
-        MembershipDate = dto.MembershipDate,
-        RoleId = dto.RoleId,
-        Username = dto.Username
-    };
+
+
+
 }

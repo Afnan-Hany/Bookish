@@ -32,7 +32,7 @@
             @Html.DisplayNameFor(model => model.MembershipDate)
         </dt>
         <dd class="col-sm-10">
-            @Model.MembershipDate.ToShortDateString()
+            @Html.DisplayFor(model => model.MembershipDate.ToShortDateString())
         </dd>
     </dl>
 </div>
@@ -43,4 +43,4 @@
 
     <a asp-action="Index">Back to List</a>
 </div>
-
+};
