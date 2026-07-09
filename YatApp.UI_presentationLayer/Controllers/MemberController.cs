@@ -1,74 +1,49 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authorization;
 using ApiConsume;
 using Library.Models;
+using System.Threading.Tasks;
+using System.Collections.Generic;
 using Dto;
 using YatApp.UI_presentationLayer.Base;
+using Interface;
+using Humanizer;
+using Newtonsoft.Json;
 
 namespace Library.Controllers
 {
     public class MemberController : BaseUiController
     {
-        private const string HostRoleId = "1";
-
         public MemberController(IApiCall api) : base(api)
         {
         }
 
-        #region Index
-        // Landing point for links that just say "Index": route by role.
-        public IActionResult Index()
-        {
-            if (!IsUserLoggedIn())
-            {
-                return RedirectToAction(nameof(Login));
-            }
-
-            return IsUserHost()
-                ? RedirectToAction(nameof(IndexForHost))
-                : RedirectToAction(nameof(IndexForMember));
-        }
-        #endregion
 
         #region IndexForHost
-        public async Task<IActionResult> IndexForHost(int roleId)
+        public async Task<IActionResult> IndexForHost(int RoleId)
         {
-            if (!IsUserLoggedIn())
-            {
-                return RedirectToAction(nameof(Login));
-            }
-            if (!IsUserHost())
-            {
-                return View("AccessDenied");
-            }
-
-            if (roleId == 0) roleId = 1;
-            var members = await _api.GetByRoleAsync<MemberDto>("Member/GetByRoleAsync", roleId);
-            return View("IndexForHost", members);
+            var members = await _api.GetByRoleAsync<Member>("Members/GetByRoleAsync", 1);
+            return View("IndexForHost", members);  
         }
         #endregion
 
         #region IndexForMember
-        public async Task<IActionResult> IndexForMember()
+        public async Task<IActionResult> IndexForMember(int RoleId)
         {
-            var memberId = HttpContext.Session.GetString("MemberId");
-            if (string.IsNullOrEmpty(memberId))
+            var members = await _api.GetByIdAsync<Member>("Members/GetByIdAsync",2);
+            if(members == null)
             {
-                return RedirectToAction(nameof(Login));
+                return NotFound("Member Not Found.");
             }
-
-            var member = await _api.GetByIdAsync<MemberDto>("Member/GetByIdAsync", int.Parse(memberId));
-            if (member == null)
-            {
-                return RedirectToAction(nameof(Login));
-            }
-            return View("IndexForMember", member);
-        }
+            return RedirectToAction("IndexForMember");
+        } 
         #endregion
 
         #region Details
         public async Task<ActionResult> Details(int id)
         {
-            var member = await _api.GetByIdAsync<MemberDto>("Member/GetByIdAsync", id);
+            var member = await _api.GetByIdAsync<Member>("Members/GetByIdAsync",id);
             if (member == null)
             {
                 return NotFound();
@@ -78,13 +53,14 @@ namespace Library.Controllers
         #endregion
 
         #region Create
-        public ActionResult Create()
+        public async Task<ActionResult> Create()
         {
             if (!IsUserLoggedIn())
             {
                 return RedirectToAction(nameof(Login));
             }
-            if (!IsUserHost())
+
+            if (!await IsUserHost())
             {
                 return View("AccessDenied");
             }
@@ -100,77 +76,77 @@ namespace Library.Controllers
             {
                 return RedirectToAction(nameof(Login));
             }
-            if (!IsUserHost())
+
+            if (!await IsUserHost())
             {
                 return View("AccessDenied");
             }
 
             if (ModelState.IsValid)
             {
-                // Members created from the host screen get the Host role.
-                var roles = await _api.GetAllAsync<Role>("Role/GetAll");
-                var hostRole = roles.FirstOrDefault(r => r.RoleName == "Host");
-                dto.RoleId = hostRole?.RoleId ?? 1;
+                var hostRole = await _api.GetAllAsync<Role>("roles");
+                var hostRoleObj = hostRole.FirstOrDefault(r => r.RoleName == "Host");
 
-                var created = await _api.CreateAsync("Member/AddAsync", dto);
-                if (!created)
+                if (hostRoleObj != null)
                 {
-                    ModelState.AddModelError(string.Empty, "Could not create the member — username may already be taken.");
-                    return View(dto);
+                    dto.RoleId = hostRoleObj.RoleId;
                 }
-                return RedirectToAction(nameof(IndexForHost));
+
+                await _api.CreateAsync("Members/CreateAsync", dto);
+                return RedirectToAction(nameof(Index));
             }
 
             return View(dto);
+        }
+
+        private bool IsUserLoggedIn()
+        {
+            var memberId = HttpContext.Session.GetString("MemberId");
+            return !string.IsNullOrEmpty(memberId);
+        }
+
+        private async Task<bool> IsUserHost()
+        {
+            var memberId = int.Parse(HttpContext.Session.GetString("MemberId"));
+            var currentMember = await _api.GetByIdAsync<Member>("members", memberId);
+
+            return currentMember != null && currentMember.Role.RoleName == "Host";
         }
         #endregion
 
         #region Edit
         public async Task<ActionResult> Edit(int id)
         {
-            var member = await _api.GetByIdAsync<MemberDto>("Member/GetByIdAsync", id);
+            var member = await _api.GetByIdAsync<Member>("members", id);
             if (member == null)
             {
                 return NotFound();
             }
-            ViewBag.UserRole = IsUserHost() ? "Host" : "Member";
             return View(member);
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<ActionResult> Edit(int id, MemberDto dto)
+        public async Task<ActionResult> Edit(int id, Member member)
         {
-            // Merge the form over the existing record so fields the form
-            // doesn't post (RoleId, Password) aren't wiped by the update.
-            var existing = await _api.GetByIdAsync<MemberDto>("Member/GetByIdAsync", id);
-            if (existing == null)
+            if (id != member.MemberId)
             {
                 return NotFound();
             }
 
-            existing.MemberName = dto.MemberName;
-            existing.Email = dto.Email;
-            existing.PhoneNumber = dto.PhoneNumber;
-            existing.Username = dto.Username;
-            if (dto.MembershipDate != default)
-                existing.MembershipDate = dto.MembershipDate;
-
-            var updated = await _api.UpdateAsync("Member/UpdateAsync", id, existing);
-            if (!updated)
+            if (ModelState.IsValid)
             {
-                ModelState.AddModelError(string.Empty, "Could not save the changes.");
-                ViewBag.UserRole = IsUserHost() ? "Host" : "Member";
-                return View(dto);
+                await _api.UpdateAsync("members", id, member);
+                return RedirectToAction(nameof(Index));
             }
-            return RedirectToAction(nameof(Index));
+            return View(member);
         }
         #endregion
 
         #region Delete
         public async Task<ActionResult> Delete(int id)
         {
-            var member = await _api.GetByIdAsync<MemberDto>("Member/GetByIdAsync", id);
+            var member = await _api.GetByIdAsync<Member>("members", id);
             if (member == null)
             {
                 return NotFound();
@@ -178,12 +154,16 @@ namespace Library.Controllers
             return View(member);
         }
 
-        [HttpPost, ActionName("DeleteConfirmed")]
+        [HttpPost, ActionName("Delete")]
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> DeleteConfirmed(int id)
         {
-            await _api.DeleteAsync<MemberDto>("Member/DeleteAsync", id);
-            return RedirectToAction(nameof(IndexForHost));
+            var member = await _api.GetByIdAsync<Member>("members", id);
+            if (member != null)
+            {
+                await _api.DeleteAsync<Member>("members", id);
+            }
+            return RedirectToAction(nameof(Index));
         }
         #endregion
 
@@ -197,32 +177,41 @@ namespace Library.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(MemberDto dto)
         {
+            // Validate the input
             if (dto == null || string.IsNullOrEmpty(dto.Username) || string.IsNullOrEmpty(dto.Password))
             {
-                ModelState.AddModelError(string.Empty, "Username and password are required.");
-                return View(dto);
+                return BadRequest("Username and password are required.");
             }
 
-            var member = await _api.GetMemberByUsernameAsync<MemberDto>(
-                "Member/GetMemberByUsernameAsync", dto.Username);
+            var member = await _api.GetMemberByUserameAsync<MemberDto>("Member/GetMemberByUsernameAsync", dto.Username);
 
-            if (member == null || !VerifyPassword(dto.Password, member.Password))
+            if (member == null)
             {
-                ModelState.AddModelError(string.Empty, "Invalid username or password.");
-                return View(dto);
+                return NotFound("Member not found");
             }
 
-            SignIn(member);
 
-            return member.RoleId == 1
-                ? RedirectToAction(nameof(IndexForHost))
-                : RedirectToAction(nameof(IndexForMember));
+            if (VerifyPassword(dto.Password, member.Password)) 
+            {
+                
+                if (member.RoleId == 1)
+                {
+                    return RedirectToAction("IndexForHost");
+                }
+                else if (member.RoleId == 2)
+                {
+                    return RedirectToAction("IndexForMember");
+                }
+            }
+
+            return View("AccessDenied");
         }
 
-        // TODO(Phase 5): replace with PasswordHasher — plaintext compare is temporary.
+        
         private bool VerifyPassword(string inputPassword, string storedPassword)
         {
-            return inputPassword == storedPassword;
+           
+            return inputPassword == storedPassword; 
         }
         #endregion
 
@@ -236,58 +225,18 @@ namespace Library.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Register(MemberDto dto)
         {
-            if (!ModelState.IsValid)
+            if (ModelState.IsValid)
             {
-                return View(dto);
+                dto.RoleId = 2;
+
+                await _api.CreateAsync("members", dto);
+
+                HttpContext.Session.SetString("Username", dto.MemberName);
+
+                return RedirectToAction("Index","Home");
             }
 
-            dto.RoleId = 2; // self-registered users are Members
-            dto.MembershipDate = DateTime.UtcNow;
-
-            var created = await _api.CreateAsync("Member/AddAsync", dto);
-            if (!created)
-            {
-                ModelState.AddModelError(string.Empty, "Registration failed — that username may already be taken.");
-                return View(dto);
-            }
-
-            // Fetch the stored record to get its MemberId, then sign in.
-            var member = await _api.GetMemberByUsernameAsync<MemberDto>(
-                "Member/GetMemberByUsernameAsync", dto.Username);
-            if (member != null)
-            {
-                SignIn(member);
-                return RedirectToAction(nameof(IndexForMember));
-            }
-
-            return RedirectToAction(nameof(Login));
-        }
-        #endregion
-
-        #region Logout
-        public IActionResult Logout()
-        {
-            HttpContext.Session.Clear();
-            return RedirectToAction(nameof(Login));
-        }
-        #endregion
-
-        #region Session helpers
-        private void SignIn(MemberDto member)
-        {
-            HttpContext.Session.SetString("MemberId", member.MemberId.ToString());
-            HttpContext.Session.SetString("Username", member.Username);
-            HttpContext.Session.SetString("RoleId", member.RoleId.ToString());
-        }
-
-        private bool IsUserLoggedIn()
-        {
-            return !string.IsNullOrEmpty(HttpContext.Session.GetString("MemberId"));
-        }
-
-        private bool IsUserHost()
-        {
-            return HttpContext.Session.GetString("RoleId") == HostRoleId;
+            return RedirectToAction("IndexForMember");
         }
         #endregion
     }

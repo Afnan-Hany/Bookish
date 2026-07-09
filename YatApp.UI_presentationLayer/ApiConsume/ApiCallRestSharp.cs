@@ -1,10 +1,8 @@
-
+﻿
 using RestSharp;
 
 namespace ApiConsume;
 
-// Alternative IApiCall implementation using RestSharp.
-// Not registered in DI (ApiCall is the active one) — kept as a working reference.
 public class ApiCallRestSharp : IApiCall
 {
     private readonly RestClient _client;
@@ -12,8 +10,7 @@ public class ApiCallRestSharp : IApiCall
 
     public ApiCallRestSharp(IConfiguration configuration)
     {
-        baseAddress = configuration.GetSection("api")["baseUrl"]
-            ?? throw new InvalidOperationException("Missing configuration: api:baseUrl");
+        baseAddress = configuration.GetSection("api")["baseurl"];
         _client = new RestClient(baseAddress);
     }
 
@@ -21,26 +18,12 @@ public class ApiCallRestSharp : IApiCall
     {
         var request = new RestRequest(url, Method.Get);
         var response = await _client.ExecuteAsync<List<T>>(request);
-        return response.IsSuccessful ? response.Data ?? new List<T>() : new List<T>();
+        return response.IsSuccessful ? response.Data : new List<T>();
     }
 
-    public async Task<T?> GetByIdAsync<T>(string url, int id)
+    public async Task<T> GetByIdAsync<T>(string url, int id)
     {
         var request = new RestRequest($"{url}/{id}", Method.Get);
-        var response = await _client.ExecuteAsync<T>(request);
-        return response.IsSuccessful ? response.Data : default;
-    }
-
-    public async Task<IEnumerable<T>> GetByRoleAsync<T>(string url, int roleId)
-    {
-        var request = new RestRequest($"{url}/{roleId}", Method.Get);
-        var response = await _client.ExecuteAsync<List<T>>(request);
-        return response.IsSuccessful ? response.Data ?? new List<T>() : new List<T>();
-    }
-
-    public async Task<T?> GetMemberByUsernameAsync<T>(string url, string username)
-    {
-        var request = new RestRequest($"{url}/{Uri.EscapeDataString(username)}", Method.Get);
         var response = await _client.ExecuteAsync<T>(request);
         return response.IsSuccessful ? response.Data : default;
     }
@@ -48,7 +31,7 @@ public class ApiCallRestSharp : IApiCall
     public async Task<bool> CreateAsync<T>(string url, T entity)
     {
         var request = new RestRequest(url, Method.Post);
-        request.AddJsonBody((object)entity!);
+        request.AddBody(entity); // Updated for newer RestSharp
         var response = await _client.ExecuteAsync(request);
         return response.IsSuccessful;
     }
@@ -56,7 +39,7 @@ public class ApiCallRestSharp : IApiCall
     public async Task<bool> UpdateAsync<T>(string url, int id, T entity)
     {
         var request = new RestRequest($"{url}/{id}", Method.Put);
-        request.AddJsonBody((object)entity!);
+        request.AddBody(entity); // Updated for newer RestSharp
         var response = await _client.ExecuteAsync(request);
         return response.IsSuccessful;
     }
@@ -66,5 +49,15 @@ public class ApiCallRestSharp : IApiCall
         var request = new RestRequest($"{url}/{id}", Method.Delete);
         var response = await _client.ExecuteAsync(request);
         return response.IsSuccessful;
+    }
+
+    public Task<IEnumerable<T>> GetByRoleAsync<T>(string url, int roleId)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task<Member> GetMemberByUserameAsync<Member>(string url, string Username)
+    {
+        throw new NotImplementedException();
     }
 }
